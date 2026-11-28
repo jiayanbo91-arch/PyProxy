@@ -21,6 +21,7 @@ class Node:
     ip: str = ""
     country: str = ""
     error: str = ""
+    pool_id: str = "manual"
 
     @property
     def label(self):
@@ -199,120 +200,245 @@ class PyProxyApp(ctk.CTk):
     def __init__(self):
         super().__init__()
         self.title("PyProxy")
-        self.geometry("1080x700")
-        self.minsize(900, 600)
+        self.geometry("1120x760")
+        self.minsize(960, 650)
         ctk.set_appearance_mode("dark")
         ctk.set_default_color_theme("blue")
         self.nodes: list[Node] = []
+        self.pools: dict[str, dict] = {}
         self.selected = None
+        self.selected_pool = None
         self.proc = None
         self.active_port = DEFAULT_MIXED_PORT
         self.auto_timer = None
         self.auto_enabled = ctk.BooleanVar(value=True)
         self.interval = ctk.StringVar(value="10")
         self.status = ctk.StringVar(value="未连接")
-        self.sub_url = ctk.StringVar()
-        self.core = None
+        self._testing = False
         self._build()
         self.protocol("WM_DELETE_WINDOW", self.on_close)
 
     def _build(self):
         self.grid_columnconfigure(1, weight=1); self.grid_rowconfigure(0, weight=1)
-        side = ctk.CTkFrame(self, width=220, corner_radius=0)
+        side = ctk.CTkFrame(self, width=225, corner_radius=0)
         side.grid(row=0, column=0, sticky="nsew"); side.grid_propagate(False)
-        ctk.CTkLabel(side, text="PyProxy", font=ctk.CTkFont(size=27, weight="bold")).pack(pady=(28, 4))
-        ctk.CTkLabel(side, text="WINDOWS PROXY CLIENT", text_color="gray").pack(pady=(0, 28))
+        ctk.CTkLabel(side, text="PyProxy", font=ctk.CTkFont(size=27, weight="bold")).pack(pady=(25, 4))
+        ctk.CTkLabel(side, text="WINDOWS PROXY CLIENT", text_color="gray").pack(pady=(0, 24))
         self.connect_btn = ctk.CTkButton(side, text="连接所选节点", height=42, command=self.toggle_connection)
-        self.connect_btn.pack(fill="x", padx=18, pady=8)
-        ctk.CTkButton(side, text="导入订阅 URL", command=self.import_url).pack(fill="x", padx=18, pady=7)
-        ctk.CTkButton(side, text="导入节点链接", command=self.import_text).pack(fill="x", padx=18, pady=7)
-        ctk.CTkButton(side, text="测速全部节点", command=self.test_all).pack(fill="x", padx=18, pady=7)
-        ctk.CTkButton(side, text="删除全部节点", fg_color="#7b3030", hover_color="#963d3d",
-                      command=self.clear_nodes).pack(fill="x", padx=18, pady=7)
-        ctk.CTkLabel(side, text="自动测速", anchor="w").pack(fill="x", padx=20, pady=(32, 4))
+        self.connect_btn.pack(fill="x", padx=16, pady=7)
+        ctk.CTkButton(side, text="导入订阅 URL", command=self.import_url).pack(fill="x", padx=16, pady=6)
+        ctk.CTkButton(side, text="导入节点链接", command=self.import_text).pack(fill="x", padx=16, pady=6)
+        ctk.CTkButton(side, text="测速当前节点池", command=self.test_all).pack(fill="x", padx=16, pady=6)
+        ctk.CTkButton(side, text="删除当前节点池", fg_color="#7b3030", hover_color="#963d3d",
+                      command=self.delete_current_pool).pack(fill="x", padx=16, pady=6)
+        ctk.CTkLabel(side, text="自动测速", anchor="w").pack(fill="x", padx=18, pady=(25, 4))
         ctk.CTkSwitch(side, text="启用定时测速", variable=self.auto_enabled,
-                      command=self.toggle_auto).pack(anchor="w", padx=18, pady=5)
-        row = ctk.CTkFrame(side, fg_color="transparent"); row.pack(fill="x", padx=18, pady=5)
+                      command=self.toggle_auto).pack(anchor="w", padx=16, pady=5)
+        row = ctk.CTkFrame(side, fg_color="transparent"); row.pack(fill="x", padx=16, pady=5)
         ctk.CTkLabel(row, text="间隔（分钟）").pack(side="left")
         ctk.CTkEntry(row, width=55, textvariable=self.interval).pack(side="right")
         ctk.CTkLabel(side, text="仅设置 Windows 系统代理\n不是 VPN/TUN 隧道",
-                     text_color="#d6a85d", justify="left").pack(side="bottom", pady=20, padx=14)
+                     text_color="#d6a85d", justify="left").pack(side="bottom", pady=18, padx=12)
 
         main = ctk.CTkFrame(self, corner_radius=0, fg_color="transparent")
-        main.grid(row=0, column=1, sticky="nsew", padx=22, pady=20)
-        main.grid_columnconfigure(0, weight=1); main.grid_rowconfigure(2, weight=1)
-        top = ctk.CTkFrame(main); top.grid(row=0, column=0, sticky="ew", pady=(0, 14))
-        ctk.CTkLabel(top, text="代理节点", font=ctk.CTkFont(size=23, weight="bold")).pack(side="left", padx=18, pady=15)
-        ctk.CTkLabel(top, textvariable=self.status, text_color="#5ac58b").pack(side="right", padx=18)
-        info = ctk.CTkFrame(main); info.grid(row=1, column=0, sticky="ew", pady=(0, 14))
-        self.info_label = ctk.CTkLabel(info, text="选择节点以查看详情", justify="left", anchor="w")
-        self.info_label.pack(fill="x", padx=16, pady=14)
-        table = ctk.CTkFrame(main); table.grid(row=2, column=0, sticky="nsew")
-        table.grid_columnconfigure(0, weight=1); table.grid_rowconfigure(1, weight=1)
-        headers = ctk.CTkFrame(table, fg_color="transparent"); headers.grid(row=0, column=0, sticky="ew", padx=10, pady=8)
-        for text, width in [("节点名称 / 协议", 330), ("延迟", 100), ("出口 IP", 180), ("国家 / 地区", 180)]:
-            ctk.CTkLabel(headers, text=text, width=width, anchor="w", text_color="gray").pack(side="left", padx=5)
-        self.scroll = ctk.CTkScrollableFrame(table); self.scroll.grid(row=1, column=0, sticky="nsew", padx=8, pady=(0, 8))
-        self.rows = []
+        main.grid(row=0, column=1, sticky="nsew", padx=20, pady=18)
+        main.grid_columnconfigure(0, weight=1); main.grid_rowconfigure(3, weight=1)
+        top = ctk.CTkFrame(main); top.grid(row=0, column=0, sticky="ew", pady=(0, 10))
+        ctk.CTkLabel(top, text="代理节点", font=ctk.CTkFont(size=23, weight="bold")).pack(side="left", padx=16, pady=12)
+        ctk.CTkLabel(top, textvariable=self.status, text_color="#5ac58b").pack(side="right", padx=16)
 
-    def refresh(self):
-        for w in self.scroll.winfo_children(): w.destroy()
-        self.rows = []
-        for i, n in enumerate(self.nodes):
-            row = ctk.CTkFrame(self.scroll, fg_color=("#26384a" if i == self.selected else "transparent"))
-            row.pack(fill="x", pady=3)
-            row.bind("<Button-1>", lambda e, idx=i: self.select(idx))
-            values = [n.label, f"{n.latency} ms" if n.latency is not None else "—",
-                      n.ip or "—", n.country or "—"]
-            widths = [330, 100, 180, 180]
-            for val, width in zip(values, widths):
-                lab = ctk.CTkLabel(row, text=val, width=width, anchor="w")
-                lab.pack(side="left", padx=5, pady=11); lab.bind("<Button-1>", lambda e, idx=i: self.select(idx))
-            self.rows.append(row)
-        if self.selected is not None and self.selected < len(self.nodes): self.show_details(self.nodes[self.selected])
+        progress = ctk.CTkFrame(main); progress.grid(row=1, column=0, sticky="ew", pady=(0, 10))
+        self.progress_label = ctk.CTkLabel(progress, text="就绪", anchor="w")
+        self.progress_label.pack(fill="x", padx=12, pady=(8, 2))
+        self.progress = ctk.CTkProgressBar(progress, mode="determinate")
+        self.progress.pack(fill="x", padx=12, pady=(2, 9))
+        self.progress.set(0)
+
+        info = ctk.CTkFrame(main); info.grid(row=2, column=0, sticky="ew", pady=(0, 10))
+        self.info_label = ctk.CTkLabel(info, text="选择节点以查看详情", justify="left", anchor="w")
+        self.info_label.pack(fill="x", padx=14, pady=11)
+
+        body = ctk.CTkFrame(main); body.grid(row=3, column=0, sticky="nsew")
+        body.grid_columnconfigure(0, weight=1); body.grid_rowconfigure(1, weight=1)
+        ctk.CTkLabel(body, text="节点池（每个订阅独立分组）", anchor="w",
+                     text_color="gray").grid(row=0, column=0, sticky="ew", padx=12, pady=(8, 2))
+        self.pool_scroll = ctk.CTkScrollableFrame(body)
+        self.pool_scroll.grid(row=1, column=0, sticky="nsew", padx=8, pady=8)
+        self.row_widgets = {}
+
+    def _set_progress(self, text, value=None, indeterminate=False):
+        self.progress_label.configure(text=text)
+        if indeterminate:
+            self.progress.configure(mode="indeterminate")
+            self.progress.start()
+        else:
+            self.progress.stop()
+            self.progress.configure(mode="determinate")
+            self.progress.set(max(0, min(1, value if value is not None else 0)))
+
+    def _render_pools(self):
+        # Rebuild only after imports, deletes, or completed sorting. Never during each probe.
+        for w in self.pool_scroll.winfo_children():
+            w.destroy()
+        self.row_widgets.clear()
+        if not self.pools:
+            ctk.CTkLabel(self.pool_scroll, text="还没有节点。请导入订阅 URL 或节点链接。",
+                         text_color="gray").pack(pady=30)
+            return
+        for pool_id, pool in self.pools.items():
+            group = ctk.CTkFrame(self.pool_scroll)
+            group.pack(fill="x", pady=6)
+            head = ctk.CTkFrame(group, fg_color=("gray82", "gray22"))
+            head.pack(fill="x", padx=5, pady=(5, 2))
+            title = f"▾  {pool['name']}   ·   {sum(1 for n in self.nodes if n.pool_id == pool_id)} 个节点"
+            ctk.CTkLabel(head, text=title, anchor="w",
+                         font=ctk.CTkFont(weight="bold")).pack(side="left", padx=10, pady=8)
+            if pool.get("url"):
+                ctk.CTkLabel(head, text="订阅", text_color="#70a9e8").pack(side="right", padx=10)
+            for idx, node in enumerate(self.nodes):
+                if node.pool_id != pool_id:
+                    continue
+                row = ctk.CTkFrame(group, fg_color=("#26384a" if idx == self.selected else "transparent"))
+                row.pack(fill="x", padx=8, pady=2)
+                row.bind("<Button-1>", lambda e, i=idx: self.select(i))
+                vals = [
+                    (node.label, 300),
+                    (f"{node.latency} ms" if node.latency is not None else "—", 90),
+                    (node.ip or "—", 155),
+                    (node.country or "—", 180),
+                ]
+                labels = []
+                for value, width in vals:
+                    lab = ctk.CTkLabel(row, text=value, width=width, anchor="w")
+                    lab.pack(side="left", padx=5, pady=8)
+                    lab.bind("<Button-1>", lambda e, i=idx: self.select(i))
+                    labels.append(lab)
+                self.row_widgets[idx] = (row, labels)
+        if self.selected is not None and self.selected < len(self.nodes):
+            self.show_details(self.nodes[self.selected])
+
+    def _update_node_row(self, idx):
+        widgets = self.row_widgets.get(idx)
+        if not widgets or idx >= len(self.nodes):
+            return
+        node = self.nodes[idx]
+        labels = widgets[1]
+        values = [node.label, f"{node.latency} ms" if node.latency is not None else "—",
+                  node.ip or "—", node.country or ("测速失败" if node.error else "—")]
+        for label, value in zip(labels, values):
+            label.configure(text=value)
+        if self.selected == idx:
+            self.show_details(node)
 
     def select(self, idx):
-        self.selected = idx; self.refresh()
+        old = self.selected
+        self.selected = idx
+        if old in self.row_widgets:
+            self.row_widgets[old][0].configure(fg_color="transparent")
+        if idx in self.row_widgets:
+            self.row_widgets[idx][0].configure(fg_color="#26384a")
+        self.show_details(self.nodes[idx])
 
     def show_details(self, n):
-        self.info_label.configure(text=f"{n.name}   |   {n.protocol.upper()}     ·     {n.server}:{n.port}\n出口 IP：{n.ip or '尚未检测'}     国家/地区：{n.country or '尚未检测'}     延迟：{str(n.latency)+' ms' if n.latency is not None else '尚未测速'}")
+        self.info_label.configure(text=f"{n.name}   |   {n.protocol.upper()}     ·     {n.server}:{n.port}\n"
+                                  f"出口 IP：{n.ip or '尚未检测'}     国家/地区：{n.country or '尚未检测'}     "
+                                  f"延迟：{str(n.latency)+' ms' if n.latency is not None else '尚未测速'}")
 
     def import_url(self):
         win = ctk.CTkInputDialog(text="粘贴订阅 URL：", title="导入订阅")
         url = win.get_input()
-        if not url: return
-        threading.Thread(target=self._fetch_subscription, args=(url.strip(),), daemon=True).start()
+        if not url:
+            return
+        pool_id = f"sub-{int(time.time() * 1000)}"
+        name = urllib.parse.urlparse(url).hostname or "订阅"
+        self.pools[pool_id] = {"name": name, "url": url, "loading": True}
+        self._render_pools()
+        self._set_progress(f"正在下载订阅：{name}", 0, indeterminate=True)
+        self.status.set("正在下载订阅…")
+        threading.Thread(target=self._fetch_subscription, args=(url.strip(), pool_id), daemon=True).start()
 
-    def _fetch_subscription(self, url):
+    def _fetch_subscription(self, url, pool_id):
         try:
             req = urllib.request.Request(url, headers={"User-Agent": "PyProxy/1.0"})
-            with urllib.request.urlopen(req, timeout=20) as r: content = r.read().decode("utf-8", "replace")
+            with urllib.request.urlopen(req, timeout=30) as response:
+                total = int(response.headers.get("Content-Length") or 0)
+                chunks, received = [], 0
+                while True:
+                    chunk = response.read(64 * 1024)
+                    if not chunk:
+                        break
+                    chunks.append(chunk); received += len(chunk)
+                    if total:
+                        ratio = received / total
+                        self.after(0, lambda r=ratio, got=received, t=total:
+                                   self._set_progress(f"下载订阅… {got/1024:.0f} KB / {t/1024:.0f} KB", r))
+                    else:
+                        self.after(0, lambda got=received:
+                                   self._set_progress(f"下载订阅… 已接收 {got/1024:.0f} KB", None, True))
+            content = b"".join(chunks).decode("utf-8", "replace")
+            self.after(0, lambda: self._set_progress("正在解析订阅节点…", 0.92))
             nodes = parse_subscription(content)
-            self.after(0, lambda: self._add_nodes(nodes, f"订阅导入完成：{len(nodes)} 个节点"))
-        except Exception as e: self.after(0, lambda: self.status.set(f"订阅导入失败：{e}"))
+            self.after(0, lambda: self._finish_subscription(pool_id, nodes))
+        except Exception as exc:
+            self.after(0, lambda e=str(exc): self._subscription_failed(pool_id, e))
+
+    def _finish_subscription(self, pool_id, nodes):
+        pool = self.pools.get(pool_id)
+        if pool is None:
+            return
+        pool["loading"] = False
+        # Keep subscriptions isolated: identical nodes may legitimately appear in different pools.
+        known = {json.dumps(n.config, sort_keys=True) for n in self.nodes if n.pool_id == pool_id}
+        added = 0
+        for node in nodes:
+            key = json.dumps(node.config, sort_keys=True)
+            if key in known:
+                continue
+            node.pool_id = pool_id
+            self.nodes.append(node); known.add(key); added += 1
+        pool["count"] = added
+        self.selected = self.selected if self.selected is not None else (0 if self.nodes else None)
+        self._render_pools()
+        self._set_progress(f"订阅导入完成：解析 {len(nodes)} 个，新增 {added} 个节点", 1)
+        self.status.set(f"订阅导入完成：{added} 个新节点")
+
+    def _subscription_failed(self, pool_id, error):
+        self.pools.pop(pool_id, None)
+        self._render_pools()
+        self._set_progress("订阅下载失败", 0)
+        self.status.set(f"订阅导入失败：{error}")
 
     def import_text(self):
         win = ctk.CTkInputDialog(text="粘贴一个或多个代理链接（每行一个）：", title="导入节点")
         value = win.get_input()
-        if not value: return
+        if not value:
+            return
         nodes = parse_subscription(value)
-        self._add_nodes(nodes, f"已导入 {len(nodes)} 个节点")
+        pool_id = f"manual-{int(time.time() * 1000)}"
+        self.pools[pool_id] = {"name": f"手动导入 {time.strftime('%H:%M:%S')}", "url": ""}
+        for node in nodes:
+            node.pool_id = pool_id
+        self.nodes.extend(nodes)
+        self.selected = self.selected if self.selected is not None else (0 if self.nodes else None)
+        self._render_pools()
+        self.status.set(f"手动导入完成：{len(nodes)} 个节点")
 
-    def _add_nodes(self, nodes, message):
-        known = {json.dumps(n.config, sort_keys=True) for n in self.nodes}
-        added = 0
-        for n in nodes:
-            key = json.dumps(n.config, sort_keys=True)
-            if key not in known: self.nodes.append(n); known.add(key); added += 1
-        self.selected = 0 if self.nodes and self.selected is None else self.selected
-        self.refresh(); self.status.set(f"{message}（新增 {added} 个）")
-
-    def clear_nodes(self):
-        if self.proc: self.stop_proxy()
-        self.nodes.clear(); self.selected = None; self.refresh(); self.status.set("节点列表已清空")
+    def delete_current_pool(self):
+        if not self.pools:
+            self.status.set("没有可删除的节点池")
+            return
+        pool_id = self.nodes[self.selected].pool_id if self.selected is not None and self.nodes else next(iter(self.pools))
+        if self.proc and self.selected is not None and self.nodes[self.selected].pool_id == pool_id:
+            self.stop_proxy()
+        self.nodes = [n for n in self.nodes if n.pool_id != pool_id]
+        self.pools.pop(pool_id, None)
+        self.selected = 0 if self.nodes else None
+        self._render_pools()
+        self.status.set("已删除当前节点池")
 
     def toggle_connection(self):
-        if self.proc: self.stop_proxy(); return
+        if self.proc:
+            self.stop_proxy(); return
         if self.selected is None or not self.nodes:
             self.status.set("请先导入并选择节点"); return
         threading.Thread(target=self.start_proxy, daemon=True).start()
@@ -332,7 +458,8 @@ class PyProxyApp(ctk.CTk):
                 raise RuntimeError(err)
             self.proc = p
             self.after(0, lambda: self._connected(port))
-        except Exception as e: self.after(0, lambda: self.status.set(f"连接失败：{e}"))
+        except Exception as e:
+            self.after(0, lambda: self.status.set(f"连接失败：{e}"))
 
     def _connected(self, port):
         try:
@@ -345,21 +472,32 @@ class PyProxyApp(ctk.CTk):
     def stop_proxy(self):
         try:
             set_windows_proxy(False)
-        except Exception: pass
+        except Exception:
+            pass
         if self.proc:
             self.proc.terminate()
             try: self.proc.wait(timeout=3)
             except subprocess.TimeoutExpired: self.proc.kill()
             self.proc = None
-        self.status.set("已断开"); self.connect_btn.configure(text="连接所选节点")
+        self.status.set("已断开")
+        self.connect_btn.configure(text="连接所选节点")
 
     def test_all(self):
-        if not self.nodes: self.status.set("请先导入节点"); return
+        if not self.nodes:
+            self.status.set("请先导入节点")
+            return
+        if self._testing:
+            self.status.set("测速正在进行，请稍候")
+            return
+        self._testing = True
         threading.Thread(target=self._test_all_worker, daemon=True).start()
 
     def _test_all_worker(self):
-        self.after(0, lambda: self.status.set("正在逐个测速…"))
-        for i, node in enumerate(self.nodes):
+        total = len(self.nodes)
+        self.after(0, lambda: self._set_progress(f"准备测速：共 {total} 个节点", 0))
+        for i, node in enumerate(list(self.nodes)):
+            self.after(0, lambda cur=i+1, nm=node.name:
+                       self._set_progress(f"正在测速 {cur}/{total}：{nm}", (cur-1)/total))
             try:
                 port = free_port()
                 cfg = make_config(node, port)
@@ -373,16 +511,20 @@ class PyProxyApp(ctk.CTk):
                     deadline = time.time() + 3
                     while time.time() < deadline:
                         try:
-                            with socket.create_connection(("127.0.0.1", port), timeout=.25): break
-                        except OSError: time.sleep(.1)
+                            with socket.create_connection(("127.0.0.1", port), timeout=.25):
+                                break
+                        except OSError:
+                            time.sleep(.1)
                     body = http_via_proxy(port, "https://api.ipify.org", timeout=8).strip()
                     node.latency = int((time.perf_counter() - start) * 1000)
                     node.ip = body
                     try:
                         geo_req = urllib.request.Request(GEO_API.format(ip=body), headers={"User-Agent":"PyProxy/1.0"})
-                        with urllib.request.urlopen(geo_req, timeout=5) as r: geo = json.loads(r.read())
+                        with urllib.request.urlopen(geo_req, timeout=5) as r:
+                            geo = json.loads(r.read())
                         node.country = geo.get("country", "未知") + (f" · {geo.get('regionName')}" if geo.get("regionName") else "")
-                    except Exception: node.country = "定位失败"
+                    except Exception:
+                        node.country = "定位失败"
                     node.error = ""
                 finally:
                     p.terminate()
@@ -390,16 +532,25 @@ class PyProxyApp(ctk.CTk):
                     except subprocess.TimeoutExpired: p.kill()
                     try: tmp.unlink(missing_ok=True)
                     except Exception: pass
-            except Exception as e:
-                node.latency = None; node.error = str(e)[:120]
-            self.after(0, self.refresh)
+            except Exception as exc:
+                node.latency = None
+                node.error = str(exc)[:120]
+            # Update only the changed labels in place: no list destruction/recreation/flicker.
+            idx = next((j for j, item in enumerate(self.nodes) if item is node), None)
+            if idx is not None:
+                self.after(0, lambda j=idx: self._update_node_row(j))
+            self.after(0, lambda done=i+1: self._set_progress(
+                f"测速进度：{done}/{total}，已完成 {int(done/total*100)}%", done/total))
         self.nodes.sort(key=lambda n: n.latency if n.latency is not None else 10**9)
         self.selected = 0 if self.nodes else None
-        self.after(0, self.refresh)
-        self.after(0, lambda: self.status.set("测速完成 · 已按延迟从低到高排序"))
+        self._testing = False
+        self.after(0, self._render_pools)
+        self.after(0, lambda: self._set_progress("测速完成", 1))
+        self.after(0, lambda: self.status.set("测速完成 · 各节点池内按延迟排序"))
 
     def toggle_auto(self):
-        if self.auto_enabled.get(): self.schedule_auto()
+        if self.auto_enabled.get():
+            self.schedule_auto()
         elif self.auto_timer:
             self.after_cancel(self.auto_timer); self.auto_timer = None
 
@@ -413,7 +564,7 @@ class PyProxyApp(ctk.CTk):
 
     def _auto_tick(self):
         self.auto_timer = None
-        if self.auto_enabled.get() and not getattr(self, "_testing", False):
+        if self.auto_enabled.get() and not self._testing:
             self._testing = True
             def run():
                 try: self._test_all_worker()
@@ -421,7 +572,8 @@ class PyProxyApp(ctk.CTk):
                     self._testing = False
                     self.after(0, self.schedule_auto)
             threading.Thread(target=run, daemon=True).start()
-        else: self.schedule_auto()
+        else:
+            self.schedule_auto()
 
     def on_close(self):
         if self.auto_timer:
