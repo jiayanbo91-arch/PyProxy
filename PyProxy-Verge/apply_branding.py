@@ -14,7 +14,7 @@ def load_json(path: Path):
 
 def save_json(path: Path, data):
     path.write_text(
-        json.dumps(data, ensure_ascii=False, indent=2) + "\\n",
+        json.dumps(data, ensure_ascii=False, indent=2) + "\n",
         encoding="utf-8",
     )
 
@@ -40,56 +40,56 @@ def apply_frontend_overlay(root: Path):
     source = proxy_page.read_text(encoding="utf-8")
     source = replace_once(
         source,
-        "import { ProxyGroups } from '@/components/proxy/proxy-groups'\\n",
-        "import { ProxyGroups } from '@/components/proxy/proxy-groups'\\n"
-        "import { SubscriptionPools } from '@/components/proxy/subscription-pools'\\n",
+        "import { ProxyGroups } from '@/components/proxy/proxy-groups'\n",
+        "import { ProxyGroups } from '@/components/proxy/proxy-groups'\n"
+        "import { SubscriptionPools } from '@/components/proxy/subscription-pools'\n",
         "proxy page import",
     )
     source = replace_once(
         source,
-        "  const [chainConfirmOpen, setChainConfirmOpen] = useState(false)\\n",
-        "  const [chainConfirmOpen, setChainConfirmOpen] = useState(false)\\n"
-        "  const [showSubscriptionPools, setShowSubscriptionPools] = useState(false)\\n",
+        "  const [chainConfirmOpen, setChainConfirmOpen] = useState(false)\n",
+        "  const [chainConfirmOpen, setChainConfirmOpen] = useState(false)\n"
+        "  const [showSubscriptionPools, setShowSubscriptionPools] = useState(false)\n",
         "proxy page state",
     )
     source = replace_once(
         source,
-        "      title={\\n        isChainMode ? (",
-        "      title={\\n        showSubscriptionPools\\n          ? '订阅节点池'\\n          : isChainMode ? (",
+        "      title={\n        isChainMode ? (",
+        "      title={\n        showSubscriptionPools\n          ? '订阅节点池'\n          : isChainMode ? (",
         "proxy page title",
     )
     source = replace_once(
         source,
-        "      <ProxyGroups\\n        mode={curMode ?? 'rule'}\\n"
-        "        isChainMode={isChainMode}\\n"
-        "        chainConfigItems={chainConfigItems}\\n"
-        "        onExitChainMode={onExitChainMode}\\n"
+        "      <ProxyGroups\n        mode={curMode ?? 'rule'}\n"
+        "        isChainMode={isChainMode}\n"
+        "        chainConfigItems={chainConfigItems}\n"
+        "        onExitChainMode={onExitChainMode}\n"
         "      />",
-        "      <Box sx={{ display: 'flex', gap: 1, mb: 1 }}>\\n"
-        "        <Button\\n"
-        "          size='small'\\n"
-        "          variant={!showSubscriptionPools ? 'contained' : 'outlined'}\\n"
-        "          onClick={() => setShowSubscriptionPools(false)}\\n"
-        "        >\\n"
-        "          运行时代理\\n"
-        "        </Button>\\n"
-        "        <Button\\n"
-        "          size='small'\\n"
-        "          variant={showSubscriptionPools ? 'contained' : 'outlined'}\\n"
-        "          onClick={() => setShowSubscriptionPools(true)}\\n"
-        "        >\\n"
-        "          订阅节点池\\n"
-        "        </Button>\\n"
-        "      </Box>\\n"
-        "      {showSubscriptionPools ? (\\n"
-        "        <SubscriptionPools />\\n"
-        "      ) : (\\n"
-        "        <ProxyGroups\\n"
-        "          mode={curMode ?? 'rule'}\\n"
-        "          isChainMode={isChainMode}\\n"
-        "          chainConfigItems={chainConfigItems}\\n"
-        "          onExitChainMode={onExitChainMode}\\n"
-        "        />\\n"
+        "      <Box sx={{ display: 'flex', gap: 1, mb: 1 }}>\n"
+        "        <Button\n"
+        "          size='small'\n"
+        "          variant={!showSubscriptionPools ? 'contained' : 'outlined'}\n"
+        "          onClick={() => setShowSubscriptionPools(false)}\n"
+        "        >\n"
+        "          运行时代理\n"
+        "        </Button>\n"
+        "        <Button\n"
+        "          size='small'\n"
+        "          variant={showSubscriptionPools ? 'contained' : 'outlined'}\n"
+        "          onClick={() => setShowSubscriptionPools(true)}\n"
+        "        >\n"
+        "          订阅节点池\n"
+        "        </Button>\n"
+        "      </Box>\n"
+        "      {showSubscriptionPools ? (\n"
+        "        <SubscriptionPools />\n"
+        "      ) : (\n"
+        "        <ProxyGroups\n"
+        "          mode={curMode ?? 'rule'}\n"
+        "          isChainMode={isChainMode}\n"
+        "          chainConfigItems={chainConfigItems}\n"
+        "          onExitChainMode={onExitChainMode}\n"
+        "        />\n"
         "      )}",
         "proxy page pool switcher",
     )
