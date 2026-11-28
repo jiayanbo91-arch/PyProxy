@@ -150,9 +150,9 @@ export const SubscriptionPools = () => {
 
   return (
     <Stack spacing={1.5} sx={{ pb: 2 }}>
-      <Stack direction="row" alignItems="center" justifyContent="space-between">
+      <Stack direction="row" sx={{ alignItems: 'center', justifyContent: 'space-between' }}>
         <Box>
-          <Typography variant="subtitle1" fontWeight={700}>
+          <Typography variant="subtitle1" sx={{ fontWeight: 700 }}>
             独立订阅节点池
           </Typography>
           <Typography variant="caption" color="text.secondary">
@@ -176,12 +176,11 @@ export const SubscriptionPools = () => {
             <AccordionSummary expandIcon={<ExpandMoreRounded />}>
               <Stack
                 direction="row"
-                alignItems="center"
                 spacing={1}
-                sx={{ width: '100%', minWidth: 0, pr: 1 }}
+                sx={{ alignItems: 'center', width: '100%', minWidth: 0, pr: 1 }}
               >
                 <Box sx={{ minWidth: 0, flex: 1 }}>
-                  <Typography fontWeight={650} noWrap>
+                  <Typography sx={{ fontWeight: 650 }} noWrap>
                     {pool.name}
                   </Typography>
                   <Typography variant="caption" color="text.secondary">
@@ -244,7 +243,7 @@ export const SubscriptionPools = () => {
                     </Typography>
                   )
                 )}
-                <Stack direction="row" justifyContent="flex-end">
+                <Stack direction="row" sx={{ justifyContent: 'flex-end' }}>
                   <Button
                     size="small"
                     variant={active ? 'outlined' : 'contained'}
