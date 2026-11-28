@@ -143,13 +143,13 @@ def parse_uri(line: str) -> Node:
     if scheme == "vmess": return parse_vmess(line)
     if scheme == "vless": return parse_vless(line)
     if scheme == "trojan": return parse_trojan(line)
-    if scheme in ("socks", "socks5", "http", "https"): return parse_socks_http(line)
+    if scheme in ("socks", "socks5", "http"): return parse_socks_http(line)
     raise ValueError(f"暂不支持的协议：{scheme}")
 
 def parse_subscription(content: str) -> list[Node]:
     content = content.strip().lstrip("\ufeff")
     if not content: return []
-    if not re.search(r"(?m)^(ss|vmess|vless|trojan|socks5?|https?)://", content):
+    if not re.search(r"(?m)^(ss|vmess|vless|trojan|socks5?|http)://", content):
         try: content = decode_b64(content)
         except Exception: pass
     nodes, seen = [], set()
@@ -157,7 +157,7 @@ def parse_subscription(content: str) -> list[Node]:
         line = line.strip()
         if not line or line.startswith("#"): continue
         # tolerate whitespace-separated copied links, but not YAML syntax
-        for token in re.findall(r'(?:ss|vmess|vless|trojan|socks5?|https?)://\S+', line):
+        for token in re.findall(r'(?:ss|vmess|vless|trojan|socks5?|http)://\S+', line):
             token = token.rstrip('",')
             try:
                 node = parse_uri(token)
@@ -344,8 +344,14 @@ class PyProxyApp(ctk.CTk):
         self.home_protocol.configure(text=(node.protocol.upper() if node else "—"))
 
     def filter_pool(self, value):
-        self.active_pool_id = None if value == "全部节点池" else next((pid for pid, pool in self.pools.items() if pool["name"] == value), None)
+        self.active_pool_id = None if value == "全部节点池" else next(
+            (pid for pid, pool in self.pools.items() if pool["name"] == value), None
+        )
+        if self.active_pool_id:
+            indexes = [i for i, n in enumerate(self.nodes) if n.pool_id == self.active_pool_id]
+            self.selected = indexes[0] if indexes else None
         self._render_pools()
+        self._update_home()
 
     def _render_subscriptions(self):
         for w in self.sub_scroll.winfo_children(): w.destroy()
@@ -486,14 +492,21 @@ class PyProxyApp(ctk.CTk):
         url = win.get_input()
         if not url:
             return
+        self.add_subscription_url(url.strip())
+
+    def add_subscription_url(self, url):
+        parsed = urllib.parse.urlsplit(url)
+        if parsed.scheme.lower() not in ("http", "https") or not parsed.netloc:
+            self.status.set("订阅地址应为 http:// 或 https:// 开头的完整网址")
+            return
         pool_id = f"sub-{int(time.time() * 1000)}"
-        name = urllib.parse.urlparse(url).hostname or "订阅"
+        name = parsed.hostname or "订阅"
         self.pools[pool_id] = {"name": name, "url": url, "loading": True}
         self.active_pool_id = pool_id
         self._render_pools(); self._render_subscriptions(); self._refresh_pool_filter()
         self._set_progress(f"正在下载订阅：{name}", 0, indeterminate=True)
         self.status.set("正在下载订阅…")
-        threading.Thread(target=self._fetch_subscription, args=(url.strip(), pool_id), daemon=True).start()
+        threading.Thread(target=self._fetch_subscription, args=(url, pool_id), daemon=True).start()
 
     def _fetch_subscription(self, url, pool_id):
         try:
@@ -535,7 +548,12 @@ class PyProxyApp(ctk.CTk):
             node.pool_id = pool_id
             self.nodes.append(node); known.add(key); added += 1
         pool["count"] = added
-        self.selected = self.selected if self.selected is not None else (0 if self.nodes else None)
+        pool_indexes = [i for i, n in enumerate(self.nodes) if n.pool_id == pool_id]
+        if pool_indexes:
+            self.selected = pool_indexes[0]
+            self.active_pool_id = pool_id
+        elif self.selected is None:
+            self.selected = 0 if self.nodes else None
         self._render_pools(); self._render_subscriptions(); self._refresh_pool_filter(); self._update_home()
         self._set_progress(f"订阅导入完成：解析 {len(nodes)} 个，新增 {added} 个节点", 1)
         self.status.set(f"订阅导入完成：{added} 个新节点")
@@ -547,17 +565,29 @@ class PyProxyApp(ctk.CTk):
         self.status.set(f"订阅导入失败：{error}")
 
     def import_text(self):
-        win = ctk.CTkInputDialog(text="粘贴一个或多个代理链接（每行一个）：", title="导入节点")
+        win = ctk.CTkInputDialog(text="粘贴代理节点链接（ss://、vmess://、vless://、trojan:// 等；每行一个）：", title="导入节点")
         value = win.get_input()
         if not value:
             return
+        value = value.strip()
+        # A lone HTTPS URL is almost always a subscription download address.
+        # Route it to subscription fetching instead of parsing its website host as a proxy node.
+        lines = [line.strip() for line in value.splitlines() if line.strip()]
+        if len(lines) == 1 and lines[0].lower().startswith("https://"):
+            self.add_subscription_url(lines[0])
+            return
         nodes = parse_subscription(value)
+        if not nodes:
+            self.status.set("没有识别到代理节点。订阅网址请到「订阅」页添加；节点链接需以 ss://、vmess://、vless:// 或 trojan:// 等开头。")
+            return
         pool_id = f"manual-{int(time.time() * 1000)}"
         self.pools[pool_id] = {"name": f"手动导入 {time.strftime('%H:%M:%S')}", "url": ""}
         for node in nodes:
             node.pool_id = pool_id
         self.nodes.extend(nodes)
-        self.selected = self.selected if self.selected is not None else (0 if self.nodes else None)
+        pool_indexes = [i for i, n in enumerate(self.nodes) if n.pool_id == pool_id]
+        self.selected = pool_indexes[0] if pool_indexes else None
+        self.active_pool_id = pool_id
         self._render_pools(); self._render_subscriptions(); self._refresh_pool_filter(); self._update_home()
         self.status.set(f"手动导入完成：{len(nodes)} 个节点")
 
