@@ -7,6 +7,7 @@ from typing import Optional
 import customtkinter as ctk
 
 APP_NAME = "PyProxy"
+APP_VERSION = "0.3.0"
 DEFAULT_MIXED_PORT = 2080
 GEO_API = "http://ip-api.com/json/{ip}?fields=status,country,countryCode,regionName,city,query"
 
@@ -208,6 +209,8 @@ class PyProxyApp(ctk.CTk):
         self.pools: dict[str, dict] = {}
         self.selected = None
         self.selected_pool = None
+        self.active_pool_id = None
+        self.current_page = "home"
         self.proc = None
         self.active_port = DEFAULT_MIXED_PORT
         self.auto_timer = None
@@ -220,51 +223,182 @@ class PyProxyApp(ctk.CTk):
 
     def _build(self):
         self.grid_columnconfigure(1, weight=1); self.grid_rowconfigure(0, weight=1)
-        side = ctk.CTkFrame(self, width=225, corner_radius=0)
-        side.grid(row=0, column=0, sticky="nsew"); side.grid_propagate(False)
-        ctk.CTkLabel(side, text="PyProxy", font=ctk.CTkFont(size=27, weight="bold")).pack(pady=(25, 4))
-        ctk.CTkLabel(side, text="WINDOWS PROXY CLIENT", text_color="gray").pack(pady=(0, 24))
-        self.connect_btn = ctk.CTkButton(side, text="连接所选节点", height=42, command=self.toggle_connection)
-        self.connect_btn.pack(fill="x", padx=16, pady=7)
-        ctk.CTkButton(side, text="导入订阅 URL", command=self.import_url).pack(fill="x", padx=16, pady=6)
-        ctk.CTkButton(side, text="导入节点链接", command=self.import_text).pack(fill="x", padx=16, pady=6)
-        ctk.CTkButton(side, text="测速当前节点池", command=self.test_all).pack(fill="x", padx=16, pady=6)
-        ctk.CTkButton(side, text="删除当前节点池", fg_color="#7b3030", hover_color="#963d3d",
-                      command=self.delete_current_pool).pack(fill="x", padx=16, pady=6)
-        ctk.CTkLabel(side, text="自动测速", anchor="w").pack(fill="x", padx=18, pady=(25, 4))
-        ctk.CTkSwitch(side, text="启用定时测速", variable=self.auto_enabled,
-                      command=self.toggle_auto).pack(anchor="w", padx=16, pady=5)
-        row = ctk.CTkFrame(side, fg_color="transparent"); row.pack(fill="x", padx=16, pady=5)
-        ctk.CTkLabel(row, text="间隔（分钟）").pack(side="left")
-        ctk.CTkEntry(row, width=55, textvariable=self.interval).pack(side="right")
-        ctk.CTkLabel(side, text="仅设置 Windows 系统代理\n不是 VPN/TUN 隧道",
-                     text_color="#d6a85d", justify="left").pack(side="bottom", pady=18, padx=12)
+        self.sidebar = ctk.CTkFrame(self, width=220, corner_radius=0, fg_color="#151b26")
+        self.sidebar.grid(row=0, column=0, sticky="nsew"); self.sidebar.grid_propagate(False)
+        ctk.CTkLabel(self.sidebar, text="PyProxy", font=ctk.CTkFont(size=29, weight="bold"),
+                     text_color="#e8f0ff").pack(pady=(28, 2))
+        ctk.CTkLabel(self.sidebar, text="WINDOWS PROXY CLIENT", font=ctk.CTkFont(size=10),
+                     text_color="#8492a8").pack(pady=(0, 28))
+        self.nav_buttons = {}
+        for key, label in (("home", "⌂  首页"), ("proxy", "◈  代理"), ("subs", "⇩  订阅")):
+            b = ctk.CTkButton(self.sidebar, text=label, anchor="w", height=43,
+                              corner_radius=9, fg_color="transparent", hover_color="#26354a",
+                              text_color="#cbd5e1", command=lambda k=key: self.show_page(k))
+            b.pack(fill="x", padx=13, pady=4); self.nav_buttons[key] = b
+        self.connect_btn = ctk.CTkButton(self.sidebar, text="连接所选节点", height=42,
+                                         command=self.toggle_connection)
+        self.connect_btn.pack(side="bottom", fill="x", padx=14, pady=(8, 18))
+        ctk.CTkLabel(self.sidebar, text="系统代理模式 · 非 VPN/TUN", text_color="#d6a85d",
+                     font=ctk.CTkFont(size=10)).pack(side="bottom", pady=(0, 4))
 
-        main = ctk.CTkFrame(self, corner_radius=0, fg_color="transparent")
-        main.grid(row=0, column=1, sticky="nsew", padx=20, pady=18)
-        main.grid_columnconfigure(0, weight=1); main.grid_rowconfigure(3, weight=1)
-        top = ctk.CTkFrame(main); top.grid(row=0, column=0, sticky="ew", pady=(0, 10))
-        ctk.CTkLabel(top, text="代理节点", font=ctk.CTkFont(size=23, weight="bold")).pack(side="left", padx=16, pady=12)
-        ctk.CTkLabel(top, textvariable=self.status, text_color="#5ac58b").pack(side="right", padx=16)
+        self.main = ctk.CTkFrame(self, corner_radius=0, fg_color="transparent")
+        self.main.grid(row=0, column=1, sticky="nsew", padx=22, pady=20)
+        self.main.grid_columnconfigure(0, weight=1); self.main.grid_rowconfigure(1, weight=1)
+        self.page_title = ctk.CTkLabel(self.main, text="首页", anchor="w",
+                                       font=ctk.CTkFont(size=25, weight="bold"))
+        self.page_title.grid(row=0, column=0, sticky="ew", pady=(0, 14))
+        self.pages = {}
+        for key in ("home", "proxy", "subs"):
+            frame = ctk.CTkFrame(self.main, fg_color="transparent")
+            frame.grid(row=1, column=0, sticky="nsew")
+            frame.grid_columnconfigure(0, weight=1); frame.grid_rowconfigure(0, weight=1)
+            self.pages[key] = frame
 
-        progress = ctk.CTkFrame(main); progress.grid(row=1, column=0, sticky="ew", pady=(0, 10))
-        self.progress_label = ctk.CTkLabel(progress, text="就绪", anchor="w")
-        self.progress_label.pack(fill="x", padx=12, pady=(8, 2))
-        self.progress = ctk.CTkProgressBar(progress, mode="determinate")
-        self.progress.pack(fill="x", padx=12, pady=(2, 9))
-        self.progress.set(0)
+        # Home dashboard
+        home = self.pages["home"]
+        hero = ctk.CTkFrame(home, corner_radius=14)
+        hero.grid(row=0, column=0, sticky="ew", pady=(0, 12))
+        ctk.CTkLabel(hero, text="代理运行状态", text_color="#9aa9bd").pack(anchor="w", padx=18, pady=(15, 3))
+        self.home_status = ctk.CTkLabel(hero, text="未连接", font=ctk.CTkFont(size=25, weight="bold"))
+        self.home_status.pack(anchor="w", padx=18, pady=(0, 15))
+        cards = ctk.CTkFrame(home, fg_color="transparent")
+        cards.grid(row=1, column=0, sticky="ew", pady=(0, 12))
+        for col in range(2): cards.grid_columnconfigure(col, weight=1)
+        self.home_ip = self._info_card(cards, "公网出口 IP", "尚未检测", 0, 0)
+        self.home_country = self._info_card(cards, "IP 所属地区", "尚未检测", 0, 1)
+        self.home_node = self._info_card(cards, "当前节点", "尚未选择", 1, 0)
+        self.home_protocol = self._info_card(cards, "连接协议", "—", 1, 1)
+        bottom = ctk.CTkFrame(home, corner_radius=12)
+        bottom.grid(row=2, column=0, sticky="ew")
+        ctk.CTkLabel(bottom, text="软件信息", font=ctk.CTkFont(size=16, weight="bold")).pack(anchor="w", padx=16, pady=(13, 5))
+        ctk.CTkLabel(bottom, text=f"PyProxy 版本  v{APP_VERSION}    ·    Windows 桌面代理客户端",
+                     text_color="#9aa9bd").pack(anchor="w", padx=16, pady=(0, 13))
 
-        info = ctk.CTkFrame(main); info.grid(row=2, column=0, sticky="ew", pady=(0, 10))
-        self.info_label = ctk.CTkLabel(info, text="选择节点以查看详情", justify="left", anchor="w")
-        self.info_label.pack(fill="x", padx=14, pady=11)
-
-        body = ctk.CTkFrame(main); body.grid(row=3, column=0, sticky="nsew")
-        body.grid_columnconfigure(0, weight=1); body.grid_rowconfigure(1, weight=1)
-        ctk.CTkLabel(body, text="节点池（每个订阅独立分组）", anchor="w",
-                     text_color="gray").grid(row=0, column=0, sticky="ew", padx=12, pady=(8, 2))
-        self.pool_scroll = ctk.CTkScrollableFrame(body)
-        self.pool_scroll.grid(row=1, column=0, sticky="nsew", padx=8, pady=8)
+        # Proxy page
+        proxy = self.pages["proxy"]
+        toolbar = ctk.CTkFrame(proxy, fg_color="transparent")
+        toolbar.grid(row=0, column=0, sticky="ew", pady=(0, 9))
+        self.pool_filter = ctk.CTkOptionMenu(toolbar, values=["全部节点池"], command=self.filter_pool)
+        self.pool_filter.pack(side="left")
+        ctk.CTkButton(toolbar, text="测速全部节点", command=self.test_all).pack(side="right", padx=(8, 0))
+        ctk.CTkButton(toolbar, text="手动导入节点", command=self.import_text, fg_color="#34445b").pack(side="right")
+        self.progress_box = ctk.CTkFrame(proxy, corner_radius=10)
+        self.progress_box.grid(row=1, column=0, sticky="ew", pady=(0, 9))
+        self.progress_label = ctk.CTkLabel(self.progress_box, text="就绪", anchor="w")
+        self.progress_label.pack(fill="x", padx=12, pady=(7, 2))
+        self.progress = ctk.CTkProgressBar(self.progress_box, mode="determinate")
+        self.progress.pack(fill="x", padx=12, pady=(2, 8)); self.progress.set(0)
+        self.info_label = ctk.CTkLabel(proxy, text="选择节点以查看详情", justify="left", anchor="w")
+        self.info_label.grid(row=2, column=0, sticky="ew", pady=(0, 8))
+        self.pool_scroll = ctk.CTkScrollableFrame(proxy)
+        self.pool_scroll.grid(row=3, column=0, sticky="nsew")
+        proxy.grid_rowconfigure(3, weight=1)
         self.row_widgets = {}
+
+        # Subscription page
+        subs = self.pages["subs"]
+        subtop = ctk.CTkFrame(subs, corner_radius=12)
+        subtop.grid(row=0, column=0, sticky="ew", pady=(0, 12))
+        ctk.CTkLabel(subtop, text="管理订阅来源", font=ctk.CTkFont(size=17, weight="bold")).pack(anchor="w", padx=16, pady=(13, 4))
+        ctk.CTkLabel(subtop, text="每条订阅独立保存节点，可选择当前使用的订阅组。",
+                     text_color="#9aa9bd").pack(anchor="w", padx=16, pady=(0, 10))
+        subactions = ctk.CTkFrame(subtop, fg_color="transparent")
+        subactions.pack(fill="x", padx=12, pady=(0, 12))
+        ctk.CTkButton(subactions, text="＋ 添加订阅链接", command=self.import_url).pack(side="left")
+        ctk.CTkButton(subactions, text="更新选中订阅", command=self.update_selected_subscription,
+                      fg_color="#34445b").pack(side="left", padx=8)
+        self.sub_scroll = ctk.CTkScrollableFrame(subs)
+        self.sub_scroll.grid(row=1, column=0, sticky="nsew")
+        subs.grid_rowconfigure(1, weight=1)
+        self.show_page("home")
+        self._update_home()
+
+    def _info_card(self, parent, title, value, row, col):
+        box = ctk.CTkFrame(parent, corner_radius=12)
+        box.grid(row=row, column=col, sticky="ew", padx=(0 if col == 0 else 6, 6 if col == 0 else 0), pady=5)
+        ctk.CTkLabel(box, text=title, text_color="#9aa9bd").pack(anchor="w", padx=14, pady=(12, 3))
+        label = ctk.CTkLabel(box, text=value, font=ctk.CTkFont(size=18, weight="bold"))
+        label.pack(anchor="w", padx=14, pady=(0, 12))
+        return label
+
+    def show_page(self, key):
+        self.current_page = key
+        titles = {"home": "首页", "proxy": "代理节点", "subs": "订阅管理"}
+        self.page_title.configure(text=titles[key])
+        for name, frame in self.pages.items():
+            if name == key: frame.tkraise()
+        for name, button in self.nav_buttons.items():
+            button.configure(fg_color="#263b56" if name == key else "transparent",
+                             text_color="#ffffff" if name == key else "#cbd5e1")
+        if key == "proxy": self._render_pools()
+        if key == "subs": self._render_subscriptions()
+
+    def _update_home(self):
+        connected = self.proc is not None
+        self.home_status.configure(text="已连接" if connected else "未连接",
+                                    text_color="#55c58a" if connected else "#cbd5e1")
+        node = self.nodes[self.selected] if self.selected is not None and self.selected < len(self.nodes) else None
+        self.home_ip.configure(text=(node.ip if node and node.ip else "尚未检测"))
+        self.home_country.configure(text=(node.country if node and node.country else "尚未检测"))
+        self.home_node.configure(text=(node.name if node else "尚未选择"))
+        self.home_protocol.configure(text=(node.protocol.upper() if node else "—"))
+
+    def filter_pool(self, value):
+        self.active_pool_id = None if value == "全部节点池" else next((pid for pid, pool in self.pools.items() if pool["name"] == value), None)
+        self._render_pools()
+
+    def _render_subscriptions(self):
+        for w in self.sub_scroll.winfo_children(): w.destroy()
+        if not self.pools:
+            ctk.CTkLabel(self.sub_scroll, text="还没有订阅。点击「添加订阅链接」开始导入。", text_color="gray").pack(pady=28)
+            return
+        for pid, pool in self.pools.items():
+            card = ctk.CTkFrame(self.sub_scroll, corner_radius=11)
+            card.pack(fill="x", pady=6, padx=3)
+            count = sum(1 for n in self.nodes if n.pool_id == pid)
+            ctk.CTkLabel(card, text=pool["name"], font=ctk.CTkFont(size=16, weight="bold")).pack(anchor="w", padx=14, pady=(12, 2))
+            ctk.CTkLabel(card, text=f"{count} 个节点    ·    {'下载中…' if pool.get('loading') else ('订阅链接' if pool.get('url') else '手动导入')}" ,
+                         text_color="#9aa9bd").pack(anchor="w", padx=14, pady=(0, 8))
+            actions = ctk.CTkFrame(card, fg_color="transparent"); actions.pack(fill="x", padx=10, pady=(0, 10))
+            ctk.CTkButton(actions, text="使用此订阅", width=105, command=lambda p=pid: self.activate_pool(p)).pack(side="left")
+            ctk.CTkButton(actions, text="删除", width=70, fg_color="#743b43", hover_color="#914650",
+                          command=lambda p=pid: self.delete_pool(p)).pack(side="right")
+            if self.active_pool_id == pid:
+                ctk.CTkLabel(actions, text="当前使用", text_color="#55c58a").pack(side="left", padx=12)
+
+    def activate_pool(self, pool_id):
+        self.active_pool_id = pool_id
+        indexes = [i for i, n in enumerate(self.nodes) if n.pool_id == pool_id]
+        self.selected = indexes[0] if indexes else None
+        self._render_subscriptions(); self._refresh_pool_filter(); self._update_home()
+        self.status.set(f"已选择订阅：{self.pools[pool_id]['name']}")
+
+    def delete_pool(self, pool_id):
+        if self.proc and self.selected is not None and self.nodes[self.selected].pool_id == pool_id: self.stop_proxy()
+        self.nodes = [n for n in self.nodes if n.pool_id != pool_id]
+        self.pools.pop(pool_id, None)
+        if self.active_pool_id == pool_id: self.active_pool_id = None
+        self.selected = 0 if self.nodes else None
+        self._render_subscriptions(); self._refresh_pool_filter(); self._update_home()
+        self.status.set("已删除该节点池")
+
+    def update_selected_subscription(self):
+        pid = self.active_pool_id
+        pool = self.pools.get(pid) if pid else None
+        if not pool or not pool.get("url"):
+            self.status.set("请先选择一个带订阅链接的订阅组")
+            return
+        pool["loading"] = True
+        self._set_progress(f"正在更新订阅：{pool['name']}", 0, indeterminate=True)
+        threading.Thread(target=self._fetch_subscription, args=(pool["url"], pid), daemon=True).start()
+
+    def _refresh_pool_filter(self):
+        names = ["全部节点池"] + [p["name"] for p in self.pools.values()]
+        self.pool_filter.configure(values=names)
+        if self.active_pool_id:
+            pool = self.pools.get(self.active_pool_id)
+            if pool: self.pool_filter.set(pool["name"]); return
+        self.pool_filter.set("全部节点池")
 
     def _set_progress(self, text, value=None, indeterminate=False):
         self.progress_label.configure(text=text)
@@ -285,7 +419,9 @@ class PyProxyApp(ctk.CTk):
             ctk.CTkLabel(self.pool_scroll, text="还没有节点。请导入订阅 URL 或节点链接。",
                          text_color="gray").pack(pady=30)
             return
+        self._refresh_pool_filter()
         for pool_id, pool in self.pools.items():
+            if self.active_pool_id and pool_id != self.active_pool_id: continue
             group = ctk.CTkFrame(self.pool_scroll)
             group.pack(fill="x", pady=6)
             head = ctk.CTkFrame(group, fg_color=("gray82", "gray22"))
@@ -302,7 +438,8 @@ class PyProxyApp(ctk.CTk):
                 row.pack(fill="x", padx=8, pady=2)
                 row.bind("<Button-1>", lambda e, i=idx: self.select(i))
                 vals = [
-                    (node.label, 300),
+                    (node.name, 245),
+                    (node.protocol.upper(), 100),
                     (f"{node.latency} ms" if node.latency is not None else "—", 90),
                     (node.ip or "—", 155),
                     (node.country or "—", 180),
@@ -323,7 +460,7 @@ class PyProxyApp(ctk.CTk):
             return
         node = self.nodes[idx]
         labels = widgets[1]
-        values = [node.label, f"{node.latency} ms" if node.latency is not None else "—",
+        values = [node.name, node.protocol.upper(), f"{node.latency} ms" if node.latency is not None else "—",
                   node.ip or "—", node.country or ("测速失败" if node.error else "—")]
         for label, value in zip(labels, values):
             label.configure(text=value)
@@ -337,7 +474,7 @@ class PyProxyApp(ctk.CTk):
             self.row_widgets[old][0].configure(fg_color="transparent")
         if idx in self.row_widgets:
             self.row_widgets[idx][0].configure(fg_color="#26384a")
-        self.show_details(self.nodes[idx])
+        self.show_details(self.nodes[idx]); self._update_home()
 
     def show_details(self, n):
         self.info_label.configure(text=f"{n.name}   |   {n.protocol.upper()}     ·     {n.server}:{n.port}\n"
@@ -352,7 +489,8 @@ class PyProxyApp(ctk.CTk):
         pool_id = f"sub-{int(time.time() * 1000)}"
         name = urllib.parse.urlparse(url).hostname or "订阅"
         self.pools[pool_id] = {"name": name, "url": url, "loading": True}
-        self._render_pools()
+        self.active_pool_id = pool_id
+        self._render_pools(); self._render_subscriptions(); self._refresh_pool_filter()
         self._set_progress(f"正在下载订阅：{name}", 0, indeterminate=True)
         self.status.set("正在下载订阅…")
         threading.Thread(target=self._fetch_subscription, args=(url.strip(), pool_id), daemon=True).start()
@@ -398,7 +536,7 @@ class PyProxyApp(ctk.CTk):
             self.nodes.append(node); known.add(key); added += 1
         pool["count"] = added
         self.selected = self.selected if self.selected is not None else (0 if self.nodes else None)
-        self._render_pools()
+        self._render_pools(); self._render_subscriptions(); self._refresh_pool_filter(); self._update_home()
         self._set_progress(f"订阅导入完成：解析 {len(nodes)} 个，新增 {added} 个节点", 1)
         self.status.set(f"订阅导入完成：{added} 个新节点")
 
@@ -420,7 +558,7 @@ class PyProxyApp(ctk.CTk):
             node.pool_id = pool_id
         self.nodes.extend(nodes)
         self.selected = self.selected if self.selected is not None else (0 if self.nodes else None)
-        self._render_pools()
+        self._render_pools(); self._render_subscriptions(); self._refresh_pool_filter(); self._update_home()
         self.status.set(f"手动导入完成：{len(nodes)} 个节点")
 
     def delete_current_pool(self):
@@ -466,6 +604,7 @@ class PyProxyApp(ctk.CTk):
             set_windows_proxy(True, port)
             self.status.set(f"已连接 · 127.0.0.1:{port}")
             self.connect_btn.configure(text="断开连接")
+            self._update_home()
         except Exception as e:
             self.status.set(f"核心已启动，但系统代理设置失败：{e}")
 
@@ -481,6 +620,7 @@ class PyProxyApp(ctk.CTk):
             self.proc = None
         self.status.set("已断开")
         self.connect_btn.configure(text="连接所选节点")
+        self._update_home()
 
     def test_all(self):
         if not self.nodes:
