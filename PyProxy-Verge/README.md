@@ -26,7 +26,7 @@ architecture.
 | Public exit IP | Upstream IP information card |
 | Client/core version | System Information and Mihomo information cards |
 | Proxy list and protocol/group selection | Upstream Mihomo proxy groups and proxy members |
-| Per-subscription independent node pools | Each remote subscription is kept as an independent native profile; activating a profile switches its own runtime configuration |
+| Per-subscription independent node pools | The Proxy page adds a separate pool view that reads each remote/local profile and displays its own static node list; activating a profile switches its own runtime configuration |
 | Subscription download/update | Native remote profile import/update with progress and error handling |
 | Latency testing without list flicker | Upstream delay manager batches group notifications and updates node rows without rebuilding the whole list |
 | Windows system proxy and TUN | Upstream system proxy and Mihomo TUN support |
